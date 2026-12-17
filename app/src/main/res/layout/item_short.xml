@@ -36,6 +36,20 @@
         android:visibility="gone"
         app:tint="@color/text" />
 
+    <TextView
+        android:id="@+id/shortError"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:layout_margin="32dp"
+        android:background="@drawable/badge"
+        android:gravity="center"
+        android:padding="16dp"
+        android:text="Não foi possível abrir este short.\nToque para tentar de novo ou deslize para o próximo."
+        android:textColor="@color/text"
+        android:textSize="14sp"
+        android:visibility="gone" />
+
     <View
         android:layout_width="match_parent"
         android:layout_height="260dp"

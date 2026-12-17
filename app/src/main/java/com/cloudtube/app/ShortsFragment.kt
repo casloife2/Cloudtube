@@ -69,6 +69,9 @@ class ShortsFragment : Fragment(R.layout.fragment_shorts) {
 
         playerView = StyledPlayerView(requireContext()).apply {
             useController = false
+            isFocusable = false
+            isFocusableInTouchMode = false
+            descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
             setShutterBackgroundColor(Color.TRANSPARENT)
             setKeepContentOnPlayerReset(false)
             resizeMode = if (Util.isTv(requireContext())) AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -93,6 +96,12 @@ class ShortsFragment : Fragment(R.layout.fragment_shorts) {
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 updatePausedIcon()
+            }
+
+            override fun onPlayerError(error: com.google.android.exoplayer2.PlaybackException) {
+                progress.visibility = View.GONE
+                items.getOrNull(currentPos)?.let { cache.remove(it.url) }
+                showError(true)
             }
         })
         playerView?.player = p
@@ -157,6 +166,7 @@ class ShortsFragment : Fragment(R.layout.fragment_shorts) {
     private fun play(video: Video, pos: Int) {
         if (isHidden || !isResumed) return
         MusicPlayer.pause()
+        showError(false)
         val p = ensurePlayer()
         p.stop()
         playJob?.cancel()
@@ -179,13 +189,27 @@ class ShortsFragment : Fragment(R.layout.fragment_shorts) {
                 throw e
             } catch (e: Exception) {
                 progress.visibility = View.GONE
-                // Pula o short que não abriu
-                if (currentPos == pos && pos < items.size - 1) pager.currentItem = pos + 1
+                cache.remove(video.url)
+                // Não pula sozinho: mostra o aviso e deixa a pessoa decidir
+                if (currentPos == pos) showError(true)
             }
         }
     }
 
+    private fun showError(show: Boolean) {
+        holderAt(currentPos)?.errorView?.visibility = if (show) View.VISIBLE else View.GONE
+    }
+
+    private fun retry() {
+        showError(false)
+        userPaused = false
+        attachAndPlay(currentPos)
+    }
+
     fun togglePause() {
+        if (holderAt(currentPos)?.errorView?.visibility == View.VISIBLE) {
+            retry(); return
+        }
         val p = player ?: return
         userPaused = p.isPlaying
         if (p.isPlaying) p.pause() else p.play()
@@ -239,6 +263,7 @@ class ShortsFragment : Fragment(R.layout.fragment_shorts) {
         inner class Holder(view: View) : RecyclerView.ViewHolder(view) {
             val slot: FrameLayout = view.findViewById(R.id.slot)
             val pausedIcon: ImageView = view.findViewById(R.id.pausedIcon)
+            val errorView: TextView = view.findViewById(R.id.shortError)
             private val thumb: ImageView = view.findViewById(R.id.thumb)
             private val title: TextView = view.findViewById(R.id.title)
             private val channel: TextView = view.findViewById(R.id.channel)
@@ -248,6 +273,8 @@ class ShortsFragment : Fragment(R.layout.fragment_shorts) {
                 channel.text = "@" + v.channel
                 thumb.load(v.thumbnail)
                 pausedIcon.visibility = View.GONE
+                errorView.visibility = View.GONE
+                errorView.setOnClickListener { retry() }
                 itemView.findViewById<View>(R.id.tapArea).setOnClickListener { togglePause() }
                 itemView.findViewById<View>(R.id.btnDownload).setOnClickListener {
                     val ok = Downloads.enqueue(requireContext(), v, DlKind.VIDEO, 720)
