@@ -15,8 +15,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import coil.load
-import com.cloudtube.app.download.DlKind
-import com.cloudtube.app.download.Downloads
+import com.cloudtube.app.data.Library
+import kotlinx.coroutines.flow.combine
 import com.cloudtube.app.music.MusicPlayer
 import com.google.android.material.progressindicator.CircularProgressIndicator
 import kotlinx.coroutines.delay
@@ -48,7 +48,7 @@ class MusicPlayerActivity : AppCompatActivity() {
         val duration = findViewById<TextView>(R.id.duration)
         val play = findViewById<ImageButton>(R.id.play)
         val loading = findViewById<CircularProgressIndicator>(R.id.loading)
-        val download = findViewById<ImageButton>(R.id.download)
+        val like = findViewById<ImageButton>(R.id.like)
 
         findViewById<View>(R.id.close).setOnClickListener { finish() }
         findViewById<View>(R.id.prev).setOnClickListener { MusicPlayer.previous() }
@@ -56,19 +56,16 @@ class MusicPlayerActivity : AppCompatActivity() {
         play.setOnClickListener { MusicPlayer.toggle() }
         play.requestFocus()
 
-        download.setOnClickListener {
+        findViewById<View>(R.id.more).setOnClickListener {
+            MusicPlayer.current.value?.let { SongMenu.show(this, it) }
+        }
+        findViewById<View>(R.id.addToPlaylist).setOnClickListener {
+            MusicPlayer.current.value?.let { SongMenu.pickPlaylist(this, it) }
+        }
+        like.setOnClickListener {
             val t = MusicPlayer.current.value ?: return@setOnClickListener
-            if (t.localAudio != null) {
-                Toast.makeText(this, "Esta música já está baixada", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            val video = Video(t.url, t.title, t.artist, t.artwork, t.durationSec, false)
-            val ok = Downloads.enqueue(this, video, DlKind.AUDIO)
-            Toast.makeText(
-                this,
-                if (ok) "Baixando para ouvir offline" else "Já está nos Downloads",
-                Toast.LENGTH_SHORT
-            ).show()
+            val now = Library.toggleLike(t)
+            Toast.makeText(this, if (now) "Adicionada às Músicas curtidas" else "Removida das curtidas", Toast.LENGTH_SHORT).show()
         }
 
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -101,10 +98,16 @@ class MusicPlayerActivity : AppCompatActivity() {
                             title.text = t.title
                             artist.text = t.artist
                             art.load(t.artwork) { crossfade(true) }
-                            val downloaded = t.localAudio != null ||
-                                Downloads.has(Video(t.url, t.title, t.artist, null, 0, false), DlKind.AUDIO)
-                            download.setImageResource(if (downloaded) R.drawable.ic_done else R.drawable.ic_download)
+
                         }
+                    }
+                }
+                launch {
+                    combine(MusicPlayer.current, Library.state) { t, s ->
+                        t != null && s.liked.any { it.id == t.id }
+                    }.collect { liked ->
+                        like.setImageResource(if (liked) R.drawable.ic_heart else R.drawable.ic_heart_outline)
+                        like.setColorFilter(getColor(if (liked) R.color.accent else R.color.text))
                     }
                 }
                 launch {

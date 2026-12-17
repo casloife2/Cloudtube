@@ -33,6 +33,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+const val FOR_YOU = "__para_voce__"
+
 /** Tela com busca + categorias + lista (base de Vídeos e Músicas). */
 abstract class BrowseFragment : Fragment(R.layout.fragment_browse) {
 
@@ -66,6 +68,7 @@ abstract class BrowseFragment : Fragment(R.layout.fragment_browse) {
         val clear = view.findViewById<ImageButton>(R.id.clear)
 
         searchBox.hint = searchHint
+        val cats = categories
         adapter = createAdapter()
         recycler.layoutManager = layoutManager(requireContext())
         recycler.adapter = adapter
@@ -89,17 +92,17 @@ abstract class BrowseFragment : Fragment(R.layout.fragment_browse) {
         searchBox.doAfterTextChanged { clear.visibility = if (it.isNullOrEmpty()) View.GONE else View.VISIBLE }
         clear.setOnClickListener {
             searchBox.setText("")
-            chipRow.getChildAt(0)?.let { c -> selectChip(c, categories[0].second) }
+            chipRow.getChildAt(0)?.let { c -> selectChip(c, cats[0].second) }
         }
 
         val inflater = LayoutInflater.from(requireContext())
-        categories.forEach { (label, query) ->
+        cats.forEach { (label, query) ->
             val chip = inflater.inflate(R.layout.item_chip, chipRow, false) as TextView
             chip.text = label
             chip.setOnClickListener { selectChip(chip, query) }
             chipRow.addView(chip)
         }
-        chipRow.getChildAt(0)?.let { selectChip(it, categories[0].second) }
+        chipRow.getChildAt(0)?.let { selectChip(it, cats[0].second) }
     }
 
     fun focusContent() {
@@ -116,6 +119,7 @@ abstract class BrowseFragment : Fragment(R.layout.fragment_browse) {
     private fun doSearch() {
         val text = searchBox.text.toString().trim()
         if (text.isEmpty()) return
+        com.cloudtube.app.data.Taste.onSearch(text)
         (requireContext().getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
             .hideSoftInputFromWindow(searchBox.windowToken, 0)
         selectedChip?.isSelected = false
@@ -177,7 +181,10 @@ abstract class BrowseFragment : Fragment(R.layout.fragment_browse) {
 class VideosFragment : BrowseFragment() {
     override val pageTitle = "Vídeos"
     override val searchHint = "Pesquisar vídeos"
-    override val categories = listOf(
+    override val categories: List<Pair<String, String>>
+        get() = (if (com.cloudtube.app.data.Taste.hasVideoTaste) listOf("✦ Para você" to FOR_YOU) else emptyList()) + base
+
+    private val base = listOf(
         "Em alta" to "vídeos em alta Brasil",
         "Notícias" to "notícias Brasil hoje",
         "Infantil" to "desenhos infantis em português",
@@ -205,13 +212,17 @@ class VideosFragment : BrowseFragment() {
         return GridLayoutManager(context, span)
     }
 
-    override suspend fun search(query: String) = YouTubeRepo.searchVideos(query)
+    override suspend fun search(query: String) =
+        if (query == FOR_YOU) YouTubeRepo.forYouVideos() else YouTubeRepo.searchVideos(query)
 }
 
 class MusicFragment : BrowseFragment() {
     override val pageTitle = "Músicas"
     override val searchHint = "Pesquisar músicas e artistas"
-    override val categories = listOf(
+    override val categories: List<Pair<String, String>>
+        get() = (if (com.cloudtube.app.data.Taste.hasMusicTaste) listOf("✦ Para você" to FOR_YOU) else emptyList()) + base
+
+    private val base = listOf(
         "Top Brasil" to "top hits brasil",
         "Sertanejo" to "sertanejo",
         "Funk" to "funk",
@@ -231,15 +242,7 @@ class MusicFragment : BrowseFragment() {
         onClick = { _, pos ->
             MusicPlayer.play(requireContext(), adapter.items.map { Track.from(it) }, pos)
         },
-        onAction = { video ->
-            if (Downloads.has(video, DlKind.AUDIO)) {
-                Toast.makeText(requireContext(), "Já está nos Downloads", Toast.LENGTH_SHORT).show()
-            } else {
-                Downloads.enqueue(requireContext(), video, DlKind.AUDIO)
-                Toast.makeText(requireContext(), "Baixando \"${video.title}\"", Toast.LENGTH_SHORT).show()
-            }
-        },
-        isDownloaded = { Downloads.has(it, DlKind.AUDIO) }
+        onAction = { video -> SongMenu.show(requireContext(), Track.from(video)) }
     )
 
     override fun layoutManager(context: Context): RecyclerView.LayoutManager {
@@ -249,16 +252,8 @@ class MusicFragment : BrowseFragment() {
         return GridLayoutManager(context, span)
     }
 
-    override suspend fun search(query: String) = YouTubeRepo.searchMusic(query)
-
-    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        super.onViewCreated(view, savedInstanceState)
-        viewLifecycleOwner.lifecycleScope.launch {
-            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                Downloads.items.collect { adapter.refresh() }
-            }
-        }
-    }
+    override suspend fun search(query: String) =
+        if (query == FOR_YOU) YouTubeRepo.forYouMusic() else YouTubeRepo.searchMusic(query)
 }
 
 class DownloadsFragment : Fragment(R.layout.fragment_downloads) {

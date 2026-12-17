@@ -42,6 +42,8 @@ class App : Application() {
         )
 
         Downloads.init(this)
+        com.cloudtube.app.data.Library.init(this)
+        com.cloudtube.app.data.Taste.init(this)
     }
 
     companion object {

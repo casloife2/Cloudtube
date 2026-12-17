@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.ContextCompat
 import com.cloudtube.app.Video
+import com.cloudtube.app.data.Taste
 import com.cloudtube.app.YouTubeRepo
 import com.cloudtube.app.player.StreamResolver
 import com.google.android.exoplayer2.C
@@ -118,15 +119,34 @@ object MusicPlayer {
         }
     }
 
-    fun play(context: Context, tracks: List<Track>, start: Int) {
+    fun play(context: Context, tracks: List<Track>, start: Int, shuffle: Boolean = false) {
         if (tracks.isEmpty()) return
         init(context)
-        queue = tracks
-        index = start.coerceIn(0, tracks.size - 1)
+        if (shuffle) {
+            queue = tracks.shuffled()
+            index = 0
+        } else {
+            queue = tracks
+            index = start.coerceIn(0, tracks.size - 1)
+        }
         ContextCompat.startForegroundService(
             appContext, Intent(appContext, MusicService::class.java)
         )
         loadCurrent()
+    }
+
+    /** Coloca a faixa para tocar logo depois da atual. */
+    fun playNext(context: Context, track: Track) {
+        if (queue.isEmpty() || _current.value == null) {
+            play(context, listOf(track), 0)
+            return
+        }
+        val list = queue.toMutableList()
+        list.removeAll { it.id == track.id && it != queue[index] }
+        val cur = list.indexOfFirst { it.id == queue[index].id }.coerceAtLeast(0)
+        list.add(cur + 1, track)
+        queue = list
+        index = cur
     }
 
     fun toggle() {
@@ -142,6 +162,12 @@ object MusicPlayer {
 
     fun next() {
         if (queue.isEmpty()) return
+        if (index >= queue.size - 1) {
+            // Fim da fila: continua com músicas parecidas (rádio automática)
+            val ids = queue.map { it.id }.toSet()
+            val more = Taste.musicSuggestions().map { Track.from(it) }.filter { it.id !in ids }.take(15)
+            if (more.isNotEmpty()) queue = queue + more
+        }
         if (index < queue.size - 1) {
             index++
             loadCurrent()
@@ -192,6 +218,7 @@ object MusicPlayer {
                     if (track.artwork == null) {
                         _current.value = track.copy(artwork = YouTubeRepo.bestImage(info.thumbnails))
                     }
+                    Taste.onSongPlayed(track, YouTubeRepo.toVideos(info.relatedItems))
                     resolver.buildAudio(info)
                 }
                 p.setMediaSource(source)

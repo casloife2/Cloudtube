@@ -230,7 +230,9 @@ class PlayerActivity : AppCompatActivity() {
                 currentVideo = YouTubeRepo.fromInfo(si)
                 val views = if (si.viewCount > 0) "  •  ${formatViews(si.viewCount)}" else ""
                 setTitles(si.name ?: "", (si.uploaderName ?: "") + views)
-                relatedAdapter.setItems(YouTubeRepo.toVideos(si.relatedItems))
+                val related = YouTubeRepo.toVideos(si.relatedItems)
+                relatedAdapter.setItems(related)
+                currentVideo?.let { com.cloudtube.app.data.Taste.onVideoWatched(it, related) }
                 start(si, 0L)
             } catch (e: CancellationException) {
                 throw e

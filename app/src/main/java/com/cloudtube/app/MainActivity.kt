@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.View
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -86,7 +87,10 @@ class MainActivity : AppCompatActivity() {
         show(id)
     }
 
+    private var currentTab = R.id.nav_videos
+
     private fun show(itemId: Int) {
+        currentTab = itemId
         val tag = itemId.toString()
         val fm = supportFragmentManager
         val tx = fm.beginTransaction()
@@ -99,12 +103,43 @@ class MainActivity : AppCompatActivity() {
             tx.show(target)
         }
         tx.commitNow()
+        findViewById<View>(R.id.miniPlayer)?.visibility =
+            if (MusicPlayer.current.value == null || itemId == R.id.nav_shorts) View.GONE else View.VISIBLE
     }
 
     private fun createFragment(itemId: Int): Fragment = when (itemId) {
+        R.id.nav_shorts -> ShortsFragment()
+        R.id.nav_library -> LibraryFragment()
         R.id.nav_music -> MusicFragment()
         R.id.nav_downloads -> DownloadsFragment()
         else -> VideosFragment()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Shorts no controle remoto: cima/baixo troca o vídeo, OK pausa
+        if (currentTab == R.id.nav_shorts && event.action == KeyEvent.ACTION_DOWN &&
+            currentFocus?.let { isInside(it, rail) || isInside(it, bottomNav) } != true
+        ) {
+            val shorts = supportFragmentManager.findFragmentByTag(R.id.nav_shorts.toString()) as? ShortsFragment
+            if (shorts != null) {
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MEDIA_NEXT -> { shorts.next(); return true }
+                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { shorts.previous(); return true }
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
+                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { shorts.togglePause(); return true }
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun isInside(view: View, parent: View): Boolean {
+        var v: View? = view
+        while (v != null) {
+            if (v === parent) return true
+            v = v.parent as? View
+        }
+        return false
     }
 
     private fun setupMiniPlayer() {
@@ -124,7 +159,7 @@ class MainActivity : AppCompatActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
                     MusicPlayer.current.collect { t ->
-                        mini.visibility = if (t == null) View.GONE else View.VISIBLE
+                        mini.visibility = if (t == null || currentTab == R.id.nav_shorts) View.GONE else View.VISIBLE
                         if (t != null) {
                             title.text = t.title
                             artist.text = t.artist

@@ -45,12 +45,12 @@
                 android:textStyle="bold" />
 
             <ImageButton
-                android:id="@+id/download"
+                android:id="@+id/more"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
                 android:background="@drawable/bg_icon_button"
-                android:contentDescription="Baixar"
-                android:src="@drawable/ic_download"
+                android:contentDescription="Opções"
+                android:src="@drawable/ic_more"
                 app:tint="@color/text" />
         </LinearLayout>
 
@@ -139,6 +139,18 @@
             android:orientation="horizontal">
 
             <ImageButton
+                android:id="@+id/like"
+                android:layout_width="52dp"
+                android:layout_height="52dp"
+                android:layout_marginEnd="12dp"
+                android:background="@drawable/bg_icon_button"
+                android:contentDescription="Curtir"
+                android:padding="12dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_heart_outline"
+                app:tint="@color/text" />
+
+            <ImageButton
                 android:id="@+id/prev"
                 android:layout_width="60dp"
                 android:layout_height="60dp"
@@ -152,8 +164,8 @@
             <FrameLayout
                 android:layout_width="84dp"
                 android:layout_height="84dp"
-                android:layout_marginStart="28dp"
-                android:layout_marginEnd="28dp">
+                android:layout_marginStart="18dp"
+                android:layout_marginEnd="18dp">
 
                 <ImageButton
                     android:id="@+id/play"
@@ -187,6 +199,18 @@
                 android:scaleType="fitCenter"
                 android:padding="12dp"
                 android:src="@drawable/ic_next"
+                app:tint="@color/text" />
+
+            <ImageButton
+                android:id="@+id/addToPlaylist"
+                android:layout_width="52dp"
+                android:layout_height="52dp"
+                android:layout_marginStart="12dp"
+                android:background="@drawable/bg_icon_button"
+                android:contentDescription="Adicionar à playlist"
+                android:padding="12dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_playlist_add"
                 app:tint="@color/text" />
         </LinearLayout>
     </LinearLayout>

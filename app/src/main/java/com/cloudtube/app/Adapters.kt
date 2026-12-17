@@ -83,11 +83,12 @@ class VideoAdapter(
                 }
             }
             action?.let { a ->
-                val done = isDownloaded?.invoke(video) == true
-                a.setImageResource(if (done) R.drawable.ic_done else R.drawable.ic_download)
-                a.setColorFilter(
-                    a.context.getColor(if (done) R.color.accent else R.color.text_secondary)
-                )
+                if (isDownloaded != null) {
+                    val done = isDownloaded.invoke(video)
+                    a.setImageResource(if (done) R.drawable.ic_done else R.drawable.ic_download)
+                    a.setColorFilter(a.context.getColor(if (done) R.color.accent else R.color.text_secondary))
+                }
+                a.visibility = if (onAction == null) View.GONE else View.VISIBLE
                 a.setOnClickListener { onAction?.invoke(video) }
             }
             itemView.setOnClickListener {
