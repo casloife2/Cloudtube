@@ -1,167 +1,165 @@
 package com.cloudtube.app
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
-import android.view.KeyEvent
-import android.view.LayoutInflater
 import android.view.View
-import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputMethodManager
-import android.widget.EditText
 import android.widget.ImageButton
-import android.widget.LinearLayout
-import android.widget.ProgressBar
+import android.widget.ImageView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.fragment.app.Fragment
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.GridLayoutManager
-import androidx.recyclerview.widget.RecyclerView
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
+import androidx.lifecycle.repeatOnLifecycle
+import coil.load
+import com.cloudtube.app.music.MusicPlayer
+import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.google.android.material.navigationrail.NavigationRailView
+import com.google.android.material.progressindicator.LinearProgressIndicator
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
 
-    private val categories = listOf(
-        "Em alta" to "vídeos em alta Brasil",
-        "Música" to "músicas mais tocadas Brasil",
-        "Notícias" to "notícias Brasil hoje",
-        "Infantil" to "desenhos infantis em português",
-        "Games" to "games gameplay em português",
-        "Esportes" to "esportes melhores momentos",
-        "Filmes" to "trailer filme dublado",
-        "Podcasts" to "podcast completo"
-    )
-
-    private lateinit var adapter: VideoAdapter
-    private lateinit var recycler: RecyclerView
-    private lateinit var progress: ProgressBar
-    private lateinit var message: TextView
-    private lateinit var searchBox: EditText
-    private lateinit var chipRow: LinearLayout
-
-    private var current: SearchResult? = null
-    private var loadingMore = false
-    private var job: Job? = null
-    private var selectedChip: View? = null
+    private lateinit var bottomNav: BottomNavigationView
+    private lateinit var rail: NavigationRailView
+    private var isTv = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_main)
+        isTv = Util.isTv(this)
 
-        recycler = findViewById(R.id.recycler)
-        progress = findViewById(R.id.progress)
-        message = findViewById(R.id.message)
-        searchBox = findViewById(R.id.search)
-        chipRow = findViewById(R.id.chips)
-
-        adapter = VideoAdapter { openVideo(it) }
-        val widthDp = resources.displayMetrics.widthPixels / resources.displayMetrics.density
-        val span = (widthDp / 300).toInt().coerceIn(1, 5)
-        recycler.layoutManager = GridLayoutManager(this, span)
-        recycler.adapter = adapter
-        recycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
-                val lm = rv.layoutManager as GridLayoutManager
-                if (lm.findLastVisibleItemPosition() >= adapter.itemCount - 6) loadMore()
-            }
-        })
-
-        findViewById<ImageButton>(R.id.searchButton).setOnClickListener { doSearch() }
-        searchBox.setOnEditorActionListener { _, actionId, event ->
-            if (actionId == EditorInfo.IME_ACTION_SEARCH ||
-                (event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
-            ) {
-                doSearch(); true
-            } else false
+        // Respeita a barra de status e a barra de navegação (gestos/botões)
+        val root = findViewById<View>(R.id.root)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+            WindowInsetsCompat.CONSUMED
         }
 
-        buildChips()
+        bottomNav = findViewById(R.id.bottomNav)
+        rail = findViewById(R.id.rail)
+        if (isTv) {
+            bottomNav.visibility = View.GONE
+            rail.visibility = View.VISIBLE
+            rail.setOnItemSelectedListener { show(it.itemId); true }
+        } else {
+            bottomNav.setOnItemSelectedListener { show(it.itemId); true }
+        }
+
         if (savedInstanceState == null) {
-            chipRow.getChildAt(0)?.let { selectChip(it, categories[0].second) }
-            chipRow.getChildAt(0)?.requestFocus()
+            val tab = tabFromIntent(intent) ?: R.id.nav_videos
+            selectTab(tab)
         }
+
+        setupMiniPlayer()
+        askNotificationPermission()
     }
 
-    private fun buildChips() {
-        val inflater = LayoutInflater.from(this)
-        categories.forEach { (label, query) ->
-            val chip = inflater.inflate(R.layout.item_chip, chipRow, false) as TextView
-            chip.text = label
-            chip.setOnClickListener { selectChip(chip, query) }
-            chipRow.addView(chip)
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        tabFromIntent(intent)?.let { selectTab(it) }
+    }
+
+    private fun tabFromIntent(intent: Intent?): Int? =
+        when (intent?.getStringExtra(EXTRA_TAB)) {
+            TAB_DOWNLOADS -> R.id.nav_downloads
+            TAB_MUSIC -> R.id.nav_music
+            else -> null
         }
+
+    private fun selectTab(id: Int) {
+        if (isTv) rail.selectedItemId = id else bottomNav.selectedItemId = id
+        show(id)
     }
 
-    private fun selectChip(chip: View, query: String) {
-        selectedChip?.isSelected = false
-        chip.isSelected = true
-        selectedChip = chip
-        load(query)
-    }
-
-    private fun doSearch() {
-        val text = searchBox.text.toString().trim()
-        if (text.isEmpty()) return
-        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
-            .hideSoftInputFromWindow(searchBox.windowToken, 0)
-        selectedChip?.isSelected = false
-        selectedChip = null
-        load(text)
-        recycler.requestFocus()
-    }
-
-    private fun load(query: String) {
-        job?.cancel()
-        current = null
-        adapter.setItems(emptyList())
-        message.visibility = View.GONE
-        progress.visibility = View.VISIBLE
-        job = lifecycleScope.launch {
-            try {
-                val result = YouTubeRepo.search(query)
-                progress.visibility = View.GONE
-                current = result
-                adapter.setItems(result.videos)
-                if (result.videos.isEmpty()) showMessage("Nenhum vídeo encontrado.")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                progress.visibility = View.GONE
-                showMessage("Não foi possível carregar.\n${e.javaClass.simpleName}: ${e.message ?: ""}")
-            }
+    private fun show(itemId: Int) {
+        val tag = itemId.toString()
+        val fm = supportFragmentManager
+        val tx = fm.beginTransaction()
+        fm.fragments.forEach { if (it.tag != tag) tx.hide(it) }
+        var target = fm.findFragmentByTag(tag)
+        if (target == null) {
+            target = createFragment(itemId)
+            tx.add(R.id.content, target, tag)
+        } else {
+            tx.show(target)
         }
+        tx.commitNow()
     }
 
-    private fun loadMore() {
-        val prev = current ?: return
-        if (loadingMore || prev.nextPage == null) return
-        loadingMore = true
+    private fun createFragment(itemId: Int): Fragment = when (itemId) {
+        R.id.nav_music -> MusicFragment()
+        R.id.nav_downloads -> DownloadsFragment()
+        else -> VideosFragment()
+    }
+
+    private fun setupMiniPlayer() {
+        val mini = findViewById<View>(R.id.miniPlayer)
+        val art = mini.findViewById<ImageView>(R.id.miniArt)
+        val title = mini.findViewById<TextView>(R.id.miniTitle)
+        val artist = mini.findViewById<TextView>(R.id.miniArtist)
+        val play = mini.findViewById<ImageButton>(R.id.miniPlay)
+        val next = mini.findViewById<ImageButton>(R.id.miniNext)
+        val bar = mini.findViewById<LinearProgressIndicator>(R.id.miniProgress)
+
+        mini.setOnClickListener { startActivity(Intent(this, MusicPlayerActivity::class.java)) }
+        play.setOnClickListener { MusicPlayer.toggle() }
+        next.setOnClickListener { MusicPlayer.next() }
+
         lifecycleScope.launch {
-            try {
-                val result = YouTubeRepo.more(prev)
-                if (current === prev) {
-                    current = result
-                    adapter.addItems(result.videos)
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    MusicPlayer.current.collect { t ->
+                        mini.visibility = if (t == null) View.GONE else View.VISIBLE
+                        if (t != null) {
+                            title.text = t.title
+                            artist.text = t.artist
+                            art.load(t.artwork) { crossfade(true) }
+                        }
+                    }
                 }
-            } catch (_: Exception) {
-                // ignora: tenta de novo no próximo scroll
-            } finally {
-                loadingMore = false
+                launch {
+                    MusicPlayer.playing.collect { p ->
+                        play.setImageResource(if (p) R.drawable.ic_pause else R.drawable.ic_play)
+                    }
+                }
+                launch {
+                    while (true) {
+                        val d = MusicPlayer.duration
+                        bar.progress = if (d > 0) ((MusicPlayer.position * 1000) / d).toInt() else 0
+                        delay(500)
+                    }
+                }
             }
         }
     }
 
-    private fun showMessage(text: String) {
-        message.text = text
-        message.visibility = View.VISIBLE
+    private fun askNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 10)
+        }
     }
 
-    private fun openVideo(video: Video) {
-        startActivity(
-            Intent(this, PlayerActivity::class.java)
-                .putExtra(PlayerActivity.EXTRA_URL, video.url)
-                .putExtra(PlayerActivity.EXTRA_TITLE, video.title)
-        )
+    companion object {
+        const val EXTRA_TAB = "tab"
+        const val TAB_DOWNLOADS = "downloads"
+        const val TAB_MUSIC = "music"
     }
 }

@@ -92,16 +92,43 @@ class StreamResolver(context: Context) {
         throw IllegalStateException("Nenhum formato de vídeo compatível")
     }
 
-    private fun usableVideoOnly(info: StreamInfo): List<VideoStream> =
+    /** Só o áudio (para o player de música). */
+    fun buildAudio(info: StreamInfo): MediaSource {
+        if (isLive(info) && !info.hlsUrl.isNullOrEmpty()) {
+            return HlsMediaSource.Factory(generic)
+                .createMediaSource(MediaItem.fromUri(Uri.parse(info.hlsUrl)))
+        }
+        val audio = pickAudio(info)
+        if (audio != null) return youtubeSource(audio, info)
+        return build(info, 144).first
+    }
+
+    /** Arquivos baixados: vídeo + áudio separados, tocados juntos. */
+    fun buildLocal(videoFile: java.io.File?, audioFile: java.io.File?): MediaSource {
+        val sources = listOfNotNull(videoFile, audioFile)
+            .filter { it.exists() }
+            .map {
+                ProgressiveMediaSource.Factory(generic)
+                    .createMediaSource(MediaItem.fromUri(Uri.fromFile(it)))
+            }
+        require(sources.isNotEmpty()) { "Arquivo baixado não encontrado" }
+        return if (sources.size == 1) sources[0] else MergingMediaSource(*sources.toTypedArray())
+    }
+
+    private fun usableVideoOnly(info: StreamInfo, progressiveOnly: Boolean = false): List<VideoStream> =
         info.videoOnlyStreams.filter {
             it.itagItem != null &&
                 (it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP ||
-                    it.deliveryMethod == DeliveryMethod.DASH)
+                    (!progressiveOnly && it.deliveryMethod == DeliveryMethod.DASH))
         }
 
-    private fun pickVideo(info: StreamInfo, maxHeight: Int): VideoStream? {
-        val candidates = usableVideoOnly(info).filter { it.height in 1..maxHeight }
-            .ifEmpty { usableVideoOnly(info) }
+    /** Alturas que podem ser baixadas (arquivo único por qualidade). */
+    fun downloadableHeights(info: StreamInfo): List<Int> =
+        usableVideoOnly(info, true).map { it.height }.filter { it > 0 }.distinct().sortedDescending()
+
+    fun pickVideo(info: StreamInfo, maxHeight: Int, progressiveOnly: Boolean = false): VideoStream? {
+        val all = usableVideoOnly(info, progressiveOnly)
+        val candidates = all.filter { it.height in 1..maxHeight }.ifEmpty { all }
         // Prefere MP4 (H.264): funciona em praticamente qualquer TV box
         val mp4 = candidates.filter { it.format == MediaFormat.MPEG_4 && !it.codec.isNullOrEmpty() && it.codec.startsWith("avc") }
         val pool = mp4.ifEmpty { candidates.filter { it.format == MediaFormat.MPEG_4 } }
@@ -109,11 +136,11 @@ class StreamResolver(context: Context) {
         return pool.maxWithOrNull(compareBy<VideoStream> { it.height }.thenBy { it.fps })
     }
 
-    private fun pickAudio(info: StreamInfo): AudioStream? {
+    fun pickAudio(info: StreamInfo, progressiveOnly: Boolean = false): AudioStream? {
         val usable = info.audioStreams.filter {
             it.itagItem != null &&
                 (it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP ||
-                    it.deliveryMethod == DeliveryMethod.DASH)
+                    (!progressiveOnly && it.deliveryMethod == DeliveryMethod.DASH))
         }
         // Prefere a faixa de áudio original (não dublada automaticamente)
         val original = usable.filter {

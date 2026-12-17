@@ -41,3 +41,4 @@ jobs:
           tag_name: build-${{ github.run_number }}
           name: CloudTube build ${{ github.run_number }}
           files: CloudTube.apk
+          make_latest: true

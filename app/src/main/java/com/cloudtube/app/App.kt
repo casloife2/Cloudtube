@@ -1,6 +1,9 @@
 package com.cloudtube.app
 
 import android.app.Application
+import androidx.core.app.NotificationChannelCompat
+import androidx.core.app.NotificationManagerCompat
+import com.cloudtube.app.download.Downloads
 import com.cloudtube.app.potoken.PoTokenProviderImpl
 import io.reactivex.rxjava3.plugins.RxJavaPlugins
 import org.schabi.newpipe.extractor.NewPipe
@@ -23,9 +26,28 @@ class App : Application() {
 
         // Evita que erros "perdidos" do RxJava (WebView do poToken) fechem o app
         RxJavaPlugins.setErrorHandler { }
+
+        val nm = NotificationManagerCompat.from(this)
+        nm.createNotificationChannel(
+            NotificationChannelCompat.Builder(CHANNEL_MUSIC, NotificationManagerCompat.IMPORTANCE_LOW)
+                .setName("Música tocando")
+                .setShowBadge(false)
+                .build()
+        )
+        nm.createNotificationChannel(
+            NotificationChannelCompat.Builder(CHANNEL_DOWNLOADS, NotificationManagerCompat.IMPORTANCE_LOW)
+                .setName("Downloads")
+                .setShowBadge(false)
+                .build()
+        )
+
+        Downloads.init(this)
     }
 
     companion object {
+        const val CHANNEL_MUSIC = "music"
+        const val CHANNEL_DOWNLOADS = "downloads"
+
         lateinit var instance: App
             private set
     }
